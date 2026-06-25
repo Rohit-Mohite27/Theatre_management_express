@@ -1,0 +1,400 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  USER
+  STAFF
+  ADMIN
+}
+
+enum BookingStatus {
+  PENDING
+  LOCKED
+  PAID
+  CONFIRMED
+  CANCELLED
+  REFUNDED
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCESS
+  FAILED
+  REFUNDED
+}
+
+enum SeatStatus {
+  AVAILABLE
+  LOCKED
+  BOOKED
+  BLOCKED
+}
+
+enum LockStatus {
+  ACTIVE
+  EXPIRED
+  CONFIRMED
+}
+
+enum FoodOrderStatus {
+  PENDING
+  PREPARING
+  READY
+  DELIVERED
+}
+
+enum FulfillmentType {
+  COUNTER_PICKUP
+  SEAT_DELIVERY
+}
+
+model account {
+  account_id     Int           @id @default(autoincrement())
+  email          String        @unique(map: "Account_email_key")
+  password_hash  String
+  role           String
+  created_at     DateTime      @default(now())
+  updated_at     DateTime      @default(now()) @updatedAt
+  last_login     DateTime?
+  is_active      Boolean       @default(true)
+  refresh_token  String?       @db.Text
+  adminprofile   adminprofile?
+  staff          staff?
+  user           user?
+}
+
+model adminprofile {
+  admin_id   Int      @id @default(autoincrement())
+  account_id Int      @unique(map: "AdminProfile_account_id_key")
+  first_name String
+  last_name  String
+  created_at DateTime @default(now())
+  updated_at DateTime @updatedAt
+  account    account  @relation(fields: [account_id], references: [account_id], map: "AdminProfile_account_id_fkey")
+}
+
+model attendance {
+  attendance_id  Int       @id @default(autoincrement())
+  staff_id       Int
+  date           DateTime
+  check_in_time  DateTime?
+  check_out_time DateTime?
+  status         String
+  created_at     DateTime  @default(now())
+  updated_at     DateTime
+  staff          staff     @relation(fields: [staff_id], references: [staff_id], map: "Attendance_staff_id_fkey")
+
+  @@index([staff_id], map: "Attendance_staff_id_fkey")
+}
+
+model booking {
+  booking_id   Int           @id @default(autoincrement())
+  user_id      Int
+  showtime_id  Int
+  seat_count   Int           @default(1)
+  booking_time DateTime      @default(now())
+  ticket_total Decimal       @db.Decimal(10, 2)
+  food_total   Decimal       @default(0) @db.Decimal(10, 2)
+  total_amount Decimal       @db.Decimal(10, 2)
+  status       BookingStatus @default(PENDING)
+  expires_at   DateTime?
+  created_at   DateTime      @default(now())
+  updated_at   DateTime      @updatedAt
+  showtime     showtime      @relation(fields: [showtime_id], references: [showtime_id], map: "Booking_showtime_id_fkey")
+  user         user          @relation(fields: [user_id], references: [user_id], map: "Booking_user_id_fkey")
+  bookingfood  bookingfood[]
+  payment      payment[]
+  ticket       ticket[]
+
+  @@index([showtime_id], map: "Booking_showtime_id_fkey")
+  @@index([user_id, status])
+}
+
+model bookingfood {
+  booking_food_id  Int             @id @default(autoincrement())
+  booking_id       Int
+  food_id          Int
+  staff_id         Int?
+  quantity         Int
+  subtotal         Decimal         @db.Decimal(10, 2)
+  unit_price       Decimal?        @db.Decimal(10, 2)
+  total_price      Decimal?        @db.Decimal(10, 2)
+  fulfillment_type FulfillmentType @default(COUNTER_PICKUP)
+  status           FoodOrderStatus @default(PENDING)
+  prepared_at      DateTime?
+  delivered_at     DateTime?
+  created_at       DateTime        @default(now())
+  updated_at       DateTime        @updatedAt
+  booking          booking         @relation(fields: [booking_id], references: [booking_id], map: "BookingFood_booking_id_fkey")
+  food             food            @relation(fields: [food_id], references: [food_id], map: "BookingFood_food_id_fkey")
+  staff            staff?          @relation(fields: [staff_id], references: [staff_id])
+
+  @@index([booking_id], map: "BookingFood_booking_id_fkey")
+  @@index([food_id], map: "BookingFood_food_id_fkey")
+  @@index([staff_id])
+}
+
+model food {
+  food_id      Int           @id @default(autoincrement())
+  food_name    String
+  description  String?
+  category     String
+  price        Decimal       @db.Decimal(10, 2)
+  is_available Boolean       @default(true)
+  created_at   DateTime      @default(now())
+  updated_at   DateTime      @updatedAt
+  deleted_at   DateTime?
+  bookingfood  bookingfood[]
+}
+
+model movie {
+  movie_id      Int            @id @default(autoincrement())
+  movie_name    String
+  genre         String
+  language      String
+  duration      Int
+  rating        Float
+  release_date  DateTime
+  description   String?
+  poster_url    String?
+  created_at    DateTime       @default(now())
+  updated_at    DateTime       @updatedAt
+  deleted_at    DateTime?
+  movievariants movievariant[]
+  showtimes     showtime[]
+}
+
+model movievariant {
+  movie_variant_id Int        @id @default(autoincrement())
+  movie_id         Int
+  language         String
+  format           String
+  created_at       DateTime   @default(now())
+  updated_at       DateTime   @updatedAt
+  movie            movie      @relation(fields: [movie_id], references: [movie_id], onDelete: Restrict, onUpdate: Cascade)
+  showtimes        showtime[]
+}
+
+model payment {
+  payment_id        Int           @id @default(autoincrement())
+  booking_id        Int
+  amount            Decimal       @db.Decimal(10, 2)
+  paid_amount       Decimal?      @db.Decimal(10, 2)
+  currency          String        @default("INR")
+  provider          String?
+  gateway_order_id  String?
+  gateway_signature String?       @db.Text
+  method            String?
+  status            PaymentStatus @default(PENDING)
+  transaction_ref   String?       @unique(map: "Payment_transaction_ref_key")
+  payment_date      DateTime?
+  created_at        DateTime      @default(now())
+  updated_at        DateTime      @updatedAt
+  booking           booking       @relation(fields: [booking_id], references: [booking_id], map: "Payment_booking_id_fkey")
+  refund            refund[]
+
+  @@index([booking_id, status, payment_date])
+}
+
+model refund {
+  refund_id     Int       @id @default(autoincrement())
+  payment_id    Int
+  refund_amount Decimal   @db.Decimal(10, 2)
+  refund_reason String?
+  refund_date   DateTime?
+  refund_status String
+  created_at    DateTime  @default(now())
+  updated_at    DateTime
+  payment       payment   @relation(fields: [payment_id], references: [payment_id], map: "Refund_payment_id_fkey")
+
+  @@index([payment_id], map: "Refund_payment_id_fkey")
+}
+
+model salary {
+  salary_id        Int       @id @default(autoincrement())
+  staff_id         Int
+  pay_period_start DateTime
+  pay_period_end   DateTime
+  base_salary      Decimal   @db.Decimal(10, 2)
+  bonus_deductions Decimal   @db.Decimal(10, 2)
+  total_paid       Decimal   @db.Decimal(10, 2)
+  payment_date     DateTime?
+  created_at       DateTime  @default(now())
+  updated_at       DateTime
+  staff            staff     @relation(fields: [staff_id], references: [staff_id], map: "Salary_staff_id_fkey")
+
+  @@index([staff_id], map: "Salary_staff_id_fkey")
+}
+
+model screen {
+  screen_id   Int        @id @default(autoincrement())
+  theatre_id  Int
+  screen_no   Int
+  screen_type String
+  created_at  DateTime   @default(now())
+  updated_at  DateTime   @updatedAt
+  deleted_at  DateTime?
+  theatre     theatre    @relation(fields: [theatre_id], references: [theatre_id], onDelete: Cascade, map: "Screen_theatre_id_fkey")
+  seat        seat[]
+  showtime    showtime[]
+
+  @@unique([theatre_id, screen_no], map: "Screen_theatre_id_screen_no_key")
+}
+
+model seat {
+  seat_id            Int                 @id @default(autoincrement())
+  screen_id          Int
+  seat_no            String
+  row_no             String?
+  col_no             Int?
+  seat_type          String
+  is_accessible      Boolean             @default(false)
+  status             SeatStatus          @default(AVAILABLE)
+  maintenance_reason String?
+  created_at         DateTime            @default(now())
+  updated_at         DateTime            @updatedAt
+  deleted_at         DateTime?
+  screen             screen              @relation(fields: [screen_id], references: [screen_id], map: "Seat_screen_id_fkey")
+  showseatavailable  showseatavailable[]
+
+  @@unique([screen_id, seat_no], map: "Seat_screen_id_seat_no_key")
+}
+
+model seatlock {
+  lock_id           Int               @id @default(autoincrement())
+  user_id           Int?
+  account_id        Int?
+  seat_available_id Int               @unique(map: "SeatLock_seat_available_id_key")
+  status            LockStatus        @default(ACTIVE)
+  locked_at         DateTime          @default(now())
+  expires_at        DateTime
+  created_at        DateTime          @default(now())
+  updated_at        DateTime          @updatedAt
+  showseatavailable showseatavailable @relation(fields: [seat_available_id], references: [seat_available_id], map: "SeatLock_seat_available_id_fkey")
+  user              user?             @relation(fields: [user_id], references: [user_id], map: "SeatLock_user_id_fkey")
+
+  @@index([user_id], map: "SeatLock_user_id_fkey")
+  @@index([account_id])
+  @@index([expires_at, status])
+}
+
+model showseatavailable {
+  seat_available_id Int        @id @default(autoincrement())
+  showtime_id       Int
+  seat_id           Int
+  status            SeatStatus @default(AVAILABLE)
+  created_at        DateTime   @default(now())
+  updated_at        DateTime   @updatedAt
+  seatlock          seatlock?
+  seat              seat       @relation(fields: [seat_id], references: [seat_id], map: "ShowSeatAvailable_seat_id_fkey")
+  showtime          showtime   @relation(fields: [showtime_id], references: [showtime_id], map: "ShowSeatAvailable_showtime_id_fkey")
+  ticket            ticket?
+
+  @@unique([showtime_id, seat_id], map: "ShowSeatAvailable_showtime_id_seat_id_key")
+  @@index([seat_id], map: "ShowSeatAvailable_seat_id_fkey")
+  @@index([showtime_id, status])
+}
+
+model showtime {
+  showtime_id       Int                 @id @default(autoincrement())
+  movie_id          Int
+  movie_variant_id  Int?
+  screen_id         Int
+  start_time        DateTime
+  end_time          DateTime
+  status            String
+  created_at        DateTime            @default(now())
+  updated_at        DateTime            @updatedAt
+  movie             movie               @relation(fields: [movie_id], references: [movie_id], onDelete: Restrict, onUpdate: Cascade)
+  movievariant      movievariant?       @relation(fields: [movie_variant_id], references: [movie_variant_id], onDelete: SetNull, onUpdate: Cascade)
+  screen            screen              @relation(fields: [screen_id], references: [screen_id], onDelete: Restrict, onUpdate: Cascade)
+  booking           booking[]
+  showseatavailable showseatavailable[]
+
+  @@index([movie_id])
+  @@index([movie_variant_id])
+  @@index([screen_id])
+  @@index([screen_id, start_time, end_time])
+}
+
+model staff {
+  staff_id    Int           @id @default(autoincrement())
+  theatre_id  Int?
+  account_id  Int           @unique(map: "Staff_account_id_key")
+  first_name  String
+  last_name   String
+  role        String
+  role_title  String?
+  phone_no    String?
+  created_at  DateTime      @default(now())
+  updated_at  DateTime      @updatedAt
+  attendance  attendance[]
+  salary      salary[]
+  bookingfood bookingfood[]
+  account     account       @relation(fields: [account_id], references: [account_id], map: "Staff_account_id_fkey")
+  theatre     theatre?      @relation(fields: [theatre_id], references: [theatre_id], map: "Staff_theatre_id_fkey")
+
+  @@index([theatre_id], map: "Staff_theatre_id_fkey")
+}
+
+model support {
+  query_id   Int      @id @default(autoincrement())
+  user_id    Int
+  query_text String
+  response   String?
+  status     String
+  created_at DateTime @default(now())
+  updated_at DateTime
+  user       user     @relation(fields: [user_id], references: [user_id], map: "Support_user_id_fkey")
+
+  @@index([user_id], map: "Support_user_id_fkey")
+}
+
+model theatre {
+  theatre_id   Int       @id @default(autoincrement())
+  theatre_name String
+  location     String
+  created_at   DateTime  @default(now())
+  updated_at   DateTime  @updatedAt
+  deleted_at   DateTime?
+  screen       screen[]
+  staff        staff[]
+}
+
+model ticket {
+  ticket_id         Int               @id @default(autoincrement())
+  booking_id        Int
+  seat_available_id Int               @unique(map: "Ticket_seat_available_id_key")
+  ticket_no         String?           @unique(map: "Ticket_ticket_no_key")
+  price             Decimal           @db.Decimal(10, 2)
+  qr_code           String?           @db.Text
+  issued_at         DateTime?
+  checked_in_at     DateTime?
+  created_at        DateTime          @default(now())
+  updated_at        DateTime          @updatedAt
+  booking           booking           @relation(fields: [booking_id], references: [booking_id], map: "Ticket_booking_id_fkey")
+  showseatavailable showseatavailable @relation(fields: [seat_available_id], references: [seat_available_id], map: "Ticket_seat_available_id_fkey")
+
+  @@index([booking_id])
+}
+
+model user {
+  user_id    Int        @id @default(autoincrement())
+  account_id Int        @unique(map: "User_account_id_key")
+  first_name String
+  last_name  String
+  phone_no   String?    @unique(map: "User_phone_no_key")
+  dob        DateTime?
+  created_at DateTime   @default(now())
+  updated_at DateTime   @updatedAt
+  booking    booking[]
+  seatlock   seatlock[]
+  support    support[]
+  account    account    @relation(fields: [account_id], references: [account_id], map: "User_account_id_fkey")
+}
